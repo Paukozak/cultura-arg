@@ -86,7 +86,7 @@ export const SABIAS_QUE_POR_PROVINCIA: Record<string, SabiasQue> = {
   },
   '66': {
     pregunta:
-      '¿Sabías que en Salta se conservan *momias incas* a más de 6.700 metros de altura?',
+      '¿Sabías que en Salta se conservan *momias incas* halladas a más de 6.700 metros de altura?',
     dato: 'Se las exhibe en el Museo de Arqueología de Alta Montaña (MAAM).',
   },
   '70': {
