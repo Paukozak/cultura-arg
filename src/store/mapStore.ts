@@ -91,6 +91,11 @@ interface MapState {
    * simple en vez de un viaje que arranca en un punto invisible. */
   hojaTapaOrigen: boolean
   setHojaTapaOrigen: (valor: boolean) => void
+  /** Si el "Dato curioso" se muestra desplegado. Vive acá y no en la tarjeta
+   * para que, una vez plegado, siga así al pasar a otra provincia. Dura lo
+   * que dura la visita: al recargar vuelve a arrancar desplegado. */
+  datoCuriosoAbierto: boolean
+  alternarDatoCurioso: () => void
 }
 
 const TEMA_KEY = 'cca-tema'
@@ -165,4 +170,7 @@ export const useMapStore = create<MapState>((set) => ({
   setOrigenSiluetaRect: (rect) => set({ origenSiluetaRect: rect }),
   hojaTapaOrigen: false,
   setHojaTapaOrigen: (valor) => set({ hojaTapaOrigen: valor }),
+  datoCuriosoAbierto: true,
+  alternarDatoCurioso: () =>
+    set((state) => ({ datoCuriosoAbierto: !state.datoCuriosoAbierto })),
 }))

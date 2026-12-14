@@ -1,6 +1,6 @@
 import { ChevronDown, Lightbulb } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useState } from 'react'
+import { useMapStore } from '../../store/mapStore'
 import { SABIAS_QUE_POR_PROVINCIA } from './sabiasQueDatos'
 
 // En `pregunta`, lo que va entre asteriscos se resalta con el color de acento
@@ -18,12 +18,12 @@ function conResaltados(pregunta: string) {
 }
 
 /** "Dato curioso": la pregunta "¿Sabías que…?" con su fun fact de la provincia.
- * Arranca desplegado. No renderiza nada si la provincia no tiene uno.
+ * Arranca desplegado y recuerda si se lo plegó. No renderiza nada si la provincia no tiene uno.
  *  - `panel`: tarjeta de ancho completo arriba de los destacados (mobile y
  *    pantallas angostas, donde no hay lugar a la izquierda del mapa); el
  *    encabezado la pliega/despliega.
- *  - `lateral`: a la izquierda del mapa (ver SabiasQueLateral.tsx), texto
- *    suelto sobre el mapa con un botón-burbuja que lo pliega. */
+ *  - `lateral`: a la izquierda del mapa (ver SabiasQueLateral.tsx), tarjeta
+ *    sólida con un botón-burbuja que la pliega. */
 export function SabiasQueTarjeta({
   provinciaId,
   variante = 'panel',
@@ -31,7 +31,8 @@ export function SabiasQueTarjeta({
   provinciaId: string
   variante?: 'panel' | 'lateral'
 }) {
-  const [abierto, setAbierto] = useState(true)
+  const abierto = useMapStore((s) => s.datoCuriosoAbierto)
+  const alternar = useMapStore((s) => s.alternarDatoCurioso)
   const entrada = SABIAS_QUE_POR_PROVINCIA[provinciaId]
   if (!entrada) return null
 
@@ -55,7 +56,7 @@ export function SabiasQueTarjeta({
         />
         <button
           type="button"
-          onClick={() => setAbierto((valor) => !valor)}
+          onClick={alternar}
           aria-expanded={abierto}
           aria-label="Dato curioso"
           className="relative flex w-full items-center gap-3 px-4 py-3 text-left"
@@ -99,9 +100,6 @@ export function SabiasQueTarjeta({
       </motion.aside>
     )
   }
-  // Plegado, el lateral deja solo la burbuja con el ícono.
-  const verTexto = abierto
-
   return (
     <motion.aside
       // Clic en el botón: no debe contar como "afuera" del panel de provincia
@@ -110,31 +108,26 @@ export function SabiasQueTarjeta({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
-      className={
-        lateral
-          ? // Sombra con el color de fondo del tema (no negro): separa el texto
-            // del mapa que queda detrás sin ensuciarlo en el tema claro.
-            'pointer-events-auto flex max-w-full flex-col items-start gap-4 [text-shadow:0_1px_3px_color-mix(in_srgb,var(--color-neutral-950)_90%,transparent),0_2px_16px_color-mix(in_srgb,var(--color-neutral-950)_90%,transparent)]'
-          : 'mb-5 flex flex-col items-start gap-3'
-      }
+      className="pointer-events-auto flex max-w-full flex-col items-start gap-3"
     >
       <button
         type="button"
-        onClick={() => setAbierto((valor) => !valor)}
+        onClick={alternar}
         aria-expanded={abierto}
         aria-label="Dato curioso"
         // Siempre una burbuja con el ícono; el texto y la flecha se abren hacia
-        // la derecha (ancho animado) y forman la píldora (ver `verTexto`).
+        // la derecha (ancho animado) y forman la píldora. Plegado, el lateral
+        // deja solo la burbuja.
         className="flex items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_65%,black)] p-2.5 text-sm font-medium text-white shadow-md transition-opacity hover:opacity-90"
       >
         <Lightbulb className="h-5 w-5 shrink-0" aria-hidden="true" />
         <motion.span
           initial={false}
           animate={{
-            width: verTexto ? 'auto' : 0,
-            opacity: verTexto ? 1 : 0,
-            marginLeft: verTexto ? 8 : 0,
-            marginRight: verTexto ? 4 : 0,
+            width: abierto ? 'auto' : 0,
+            opacity: abierto ? 1 : 0,
+            marginLeft: abierto ? 8 : 0,
+            marginRight: abierto ? 4 : 0,
           }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
           className="flex items-center gap-2 overflow-hidden whitespace-nowrap"
@@ -156,24 +149,20 @@ export function SabiasQueTarjeta({
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <p
-              className={
-                lateral
-                  ? 'hyphens-none text-2xl font-bold leading-snug text-neutral-100'
-                  : 'hyphens-none text-base font-semibold leading-snug text-neutral-100'
-              }
-            >
-              {conResaltados(entrada.pregunta)}
-            </p>
-            <p
-              className={
-                lateral
-                  ? 'mt-3 hyphens-none text-base leading-relaxed text-neutral-400'
-                  : 'mt-1.5 hyphens-none text-sm leading-relaxed text-neutral-400'
-              }
-            >
-              {entrada.dato}
-            </p>
+            {/* Fondo sólido: el texto queda sobre el mapa, y sin él las
+                fronteras y los colores de las provincias vecinas lo cruzan. */}
+            {/* Angosta y apenas translúcida a propósito: el mapa no le reserva
+                lugar, así una provincia ancha (Formosa en 1366px) se sigue
+                adivinando detrás. El desenfoque evita que sus bordes crucen
+                el texto. */}
+            <div className="max-w-[16.5rem] rounded-2xl border border-accent/30 bg-neutral-950/85 p-4 backdrop-blur-md">
+              <p className="hyphens-none text-lg font-bold leading-snug text-neutral-100">
+                {conResaltados(entrada.pregunta)}
+              </p>
+              <p className="mt-3 hyphens-none text-sm leading-relaxed text-neutral-300">
+                {entrada.dato}
+              </p>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

@@ -153,8 +153,8 @@ function TutorialContent({ onCerrar }: { onCerrar: () => void }) {
                 </span>
               }
             >
-              <strong className="text-neutral-200">Destacados.</strong> Tocá uno
-              para ver su ficha.
+              <strong className="text-neutral-200">Destacados.</strong>{' '}
+              {esMobil ? 'Tocá' : 'Hacé clic en'} uno para ver su ficha.
             </Referencia>
             <Referencia
               control={

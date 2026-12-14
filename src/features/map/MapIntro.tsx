@@ -161,7 +161,7 @@ export function MapIntro() {
                   aria-hidden="true"
                 />
               </span>
-              Tocá una provincia para meterte de lleno.
+              Hacé clic en una provincia para meterte de lleno.
             </motion.p>
           </motion.div>
         </motion.div>
