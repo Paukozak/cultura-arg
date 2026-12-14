@@ -2,6 +2,7 @@ import { ChevronDown, Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 const ENDPOINT_FORMSUBMIT = 'https://formsubmit.co/ajax/paukozakr@gmail.com'
+const ESPERA_MAXIMA_MS = 20_000
 
 type Estado = 'listo' | 'enviando' | 'exito' | 'error'
 
@@ -25,7 +26,7 @@ export function SugerenciasInline() {
       const siguiente = !estaAbierto
       // Al cerrar se descarta cualquier estado previo (mensaje, éxito o
       // error): reabrir arranca siempre con un formulario limpio, no con el
-      // "Gracias, lo recibimos" de un envío anterior.
+      // "Gracias, lo recibí" de un envío anterior.
       if (!siguiente) {
         setMensaje('')
         setEstado('listo')
@@ -44,8 +45,18 @@ export function SugerenciasInline() {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body: new FormData(e.currentTarget),
+        // Sin un límite, si FormSubmit no contesta el botón queda en
+        // "Enviando…" indefinidamente.
+        signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
       })
       if (!respuesta.ok) throw new Error('FormSubmit devolvió un error')
+      // FormSubmit puede contestar 200 sin haber mandado nada (por ejemplo,
+      // si el formulario no está activado para ese dominio): lo que vale es
+      // el campo `success`, que llega como texto.
+      const datos = (await respuesta.json()) as { success?: string | boolean }
+      if (String(datos.success) !== 'true') {
+        throw new Error('FormSubmit no envió el mensaje')
+      }
       setEstado('exito')
     } catch {
       setEstado('error')
@@ -85,7 +96,7 @@ export function SugerenciasInline() {
                 value={mensaje}
                 onChange={(e) => setMensaje(e.target.value)}
                 disabled={enviando}
-                placeholder="Contanos qué espacio falta o qué error encontraste…"
+                placeholder="Contame qué espacio falta o qué error encontraste…"
                 className="w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-neutral-200 placeholder:text-neutral-600 focus:border-accent disabled:opacity-50"
               />
               <input
@@ -130,7 +141,7 @@ export function SugerenciasInline() {
             </form>
           )}
           <p aria-live="polite" className="text-xs text-neutral-400">
-            {estado === 'exito' && 'Gracias, lo recibimos.'}
+            {estado === 'exito' && 'Gracias, lo recibí.'}
             {estado === 'error' && 'No se pudo enviar. Probá de nuevo.'}
           </p>
         </div>

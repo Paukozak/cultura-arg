@@ -10,10 +10,8 @@ export function Seccion({
   children: ReactNode
 }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-xs uppercase tracking-wide text-neutral-500">
-        {titulo}
-      </h3>
+    <section className="flex flex-col gap-3">
+      <h3 className="text-base font-semibold text-neutral-100">{titulo}</h3>
       {children}
     </section>
   )
@@ -32,7 +30,7 @@ export function ModalInfoContent({
 }) {
   return (
     <ModalShell tituloId={tituloId} titulo={titulo} onCerrar={onCerrar}>
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-5 text-sm leading-relaxed text-neutral-300 text-justify">
+      <div className="flex flex-1 flex-col gap-8 overflow-y-auto p-5 text-sm leading-relaxed text-neutral-300 [&>*]:shrink-0">
         {children}
       </div>
     </ModalShell>

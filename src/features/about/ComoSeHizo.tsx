@@ -1,6 +1,20 @@
-import { Info } from 'lucide-react'
+import { scaleQuantile, scaleQuantize } from 'd3-scale'
+import {
+  ArrowDown,
+  Info,
+  Landmark,
+  MapPin,
+  Shapes,
+  Table2,
+  Users,
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+import { provinciasGeo } from '../../data/provincias'
+import { pasosActivos } from '../map/colorScales'
+import { ICONOS_POR_CATEGORIA } from '../province-panel/categoriaIcons'
 import { BotonAbrirModal, ModalInfoContent, Seccion } from './ModalInfo'
 import { SugerenciasInline } from './SugerenciasInline'
+import { Barra, Chip, Detalle, RampaColores, type Icono } from './visuales'
 
 // Cifras de docs/data-quality-report.md y de los comentarios de
 // scripts/process-data.mjs (generado 2026-09-24, ver ahí el desglose por
@@ -9,38 +23,151 @@ import { SugerenciasInline } from './SugerenciasInline'
 const TOTAL_ESPACIOS = 11234
 const PCT_SIN_ANIO = 58.4
 const PCT_SIN_LOCALIDAD = 0.8
+const APROX_FUERA_DE_PROVINCIA = 200
+const CABA_CON_COMUNA = 2625
+const CABA_TOTAL = 2653
 const FECHA_CORTE = '12 de septiembre de 2026'
 
-function Fuente({
-  nombre,
-  descripcion,
-  href,
-}: {
-  nombre: string
-  descripcion: string
-  href: string
-}) {
+const FUENTES = [
+  {
+    nombre: 'SInCA',
+    aporta: 'Los espacios culturales',
+    de: 'Ministerio de Cultura',
+    href: 'https://datos.cultura.gob.ar/',
+    icono: Landmark,
+  },
+  {
+    nombre: 'Georef',
+    aporta: 'Los contornos del mapa',
+    de: 'API Georef Argentina',
+    href: 'https://datosgobar.github.io/georef-ar-api/',
+    icono: Shapes,
+  },
+  {
+    nombre: 'INDEC',
+    aporta: 'La población',
+    de: 'Censo 2022',
+    href: 'https://censo.gob.ar/',
+    icono: Users,
+  },
+]
+
+const CAMBIOS = [
+  { numero: '0', texto: 'registros borrados' },
+  { numero: '2', texto: 'registros corregidos a mano' },
+  { numero: '114', texto: 'códigos de departamento actualizados' },
+  { numero: '12', texto: 'direcciones o nombres corregidos' },
+  { numero: '2', texto: 'destacados con otro nombre' },
+]
+
+function formatNumero(n: number) {
+  return n.toLocaleString('es-AR', { maximumFractionDigits: 1 })
+}
+
+function Cifra({ valor, etiqueta }: { valor: string; etiqueta: string }) {
   return (
-    <li className="flex flex-col gap-0.5">
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className="text-sm font-medium text-accent hover:underline"
-      >
-        {nombre}
-      </a>
-      <span className="text-sm text-neutral-400">{descripcion}</span>
-    </li>
+    <div className="flex flex-col gap-1 rounded-xl bg-neutral-900 px-2 py-3 text-center">
+      <span className="font-mono text-2xl text-neutral-100">{valor}</span>
+      <span className="text-xs leading-snug text-neutral-400">{etiqueta}</span>
+    </div>
   )
 }
 
-function Metrica({ valor, etiqueta }: { valor: string; etiqueta: string }) {
+function Flecha() {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-neutral-800 bg-neutral-900/60 px-4 py-3">
-      <span className="font-mono text-2xl text-neutral-100">{valor}</span>
-      <span className="text-xs text-neutral-500">{etiqueta}</span>
+    <ArrowDown
+      className="mx-auto h-4 w-4 text-neutral-500"
+      aria-hidden="true"
+    />
+  )
+}
+
+function Etapa({
+  icono: Icon,
+  titulo,
+  children,
+}: {
+  icono: Icono
+  titulo: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-neutral-800 p-3">
+      <div className="flex items-center gap-2">
+        <Icon className="h-4 w-4 shrink-0 text-accent" aria-hidden={true} />
+        <h4 className="font-semibold text-neutral-100">{titulo}</h4>
+      </div>
+      {children}
     </div>
+  )
+}
+
+/** Cuántas provincias caen en cada color según cómo se corten los escalones.
+ * Muestra por qué se usan cuantiles. */
+function ProvinciasPorColor({
+  titulo,
+  cantidades,
+}: {
+  titulo: string
+  cantidades: number[]
+}) {
+  const maximo = Math.max(...cantidades)
+  return (
+    <figure className="flex flex-col gap-2 rounded-xl bg-neutral-900 p-3">
+      <figcaption className="text-xs font-medium text-neutral-200">
+        {titulo}
+      </figcaption>
+      <div className="flex h-20 items-end gap-0.5">
+        {pasosActivos().map((color, i) => (
+          <div
+            key={color}
+            className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+          >
+            <span className="font-mono text-[10px] text-neutral-400">
+              {cantidades[i]}
+            </span>
+            <span
+              className="w-full rounded-t ring-1 ring-inset ring-black/15"
+              style={{
+                height: `${(cantidades[i] / maximo) * 75}%`,
+                backgroundColor: color,
+              }}
+            />
+          </div>
+        ))}
+      </div>
+    </figure>
+  )
+}
+
+function contarPorEscalon(valores: number[], escalon: (v: number) => number) {
+  const cantidades = [0, 0, 0, 0, 0]
+  for (const valor of valores) cantidades[escalon(valor)]++
+  return cantidades
+}
+
+function ComparacionDeEscalas() {
+  const totales = provinciasGeo.features.map((f) => f.properties.totalEspacios)
+  const escalones = [0, 1, 2, 3, 4]
+  const iguales = scaleQuantize<number>()
+    .domain([Math.min(...totales), Math.max(...totales)])
+    .range(escalones)
+  const cuantiles = scaleQuantile<number>().domain(totales).range(escalones)
+
+  return (
+    <>
+      <p>Cuántas provincias caen en cada color, mirando el total.</p>
+      <div className="grid grid-cols-2 gap-2">
+        <ProvinciasPorColor
+          titulo="Cortando en partes iguales"
+          cantidades={contarPorEscalon(totales, iguales)}
+        />
+        <ProvinciasPorColor
+          titulo="Como está en el mapa"
+          cantidades={contarPorEscalon(totales, cuantiles)}
+        />
+      </div>
+    </>
   )
 }
 
@@ -53,276 +180,226 @@ function ComoSeHizoContent({ onCerrar }: { onCerrar: () => void }) {
     >
       <SugerenciasInline />
 
-      <Seccion titulo="Para qué es este mapa">
-        <p>
-          Argentina tiene {TOTAL_ESPACIOS.toLocaleString('es-AR')} espacios
-          culturales documentados por el Estado en 11 categorías: museos,
-          bibliotecas populares y especializadas, salas de teatro, centros
-          culturales, cines, galerías, librerías, monumentos, sitios Patrimonio
-          UNESCO y Casas del Bicentenario, repartidos en las 24 jurisdicciones
-          de primer orden. Este mapa junta esos datos, hoy dispersos en
-          planillas separadas por categoría, en un solo lugar navegable por
-          provincia: la idea es que se pueda ver y comparar de un vistazo la
-          oferta cultural de cada rincón del país.
-        </p>
-        <p>
-          Este proyecto fue desarrollado para participar del Concurso Nacional
-          de Visualización de Datos 2026 "Contar con Datos", organizado por la
-          Secretaría de Innovación, Ciencia y Tecnología de la Nación y la
-          Universidad de San Andrés.
-        </p>
-      </Seccion>
-
-      <Seccion titulo="Fuentes de datos">
-        <ul className="flex flex-col gap-3">
-          <Fuente
-            nombre="SInCA · Espacios Culturales de la Argentina"
-            descripcion="Ministerio de Cultura de la Nación. Museos, bibliotecas populares, bibliotecas especializadas, salas de teatro, centros culturales, cines, galerías, librerías, monumentos, sitios Patrimonio UNESCO y Casas del Bicentenario."
-            href="https://datos.cultura.gob.ar/"
+      <Seccion titulo="La cultura del país en un mapa">
+        <div className="grid grid-cols-3 gap-2">
+          <Cifra
+            valor={formatNumero(TOTAL_ESPACIOS)}
+            etiqueta="espacios culturales"
           />
-          <Fuente
-            nombre="API Georef Argentina"
-            descripcion="Geometría de provincias, departamentos y comunas, usada para dibujar el mapa y para ubicar cada espacio en su comuna en CABA."
-            href="https://datosgobar.github.io/georef-ar-api/"
-          />
-          <Fuente
-            nombre="INDEC · Censo Nacional 2022"
-            descripcion="Población por provincia, usada para calcular la densidad de espacios cada 100 mil habitantes."
-            href="https://censo.gob.ar/"
-          />
-        </ul>
-        <p className="text-xs text-neutral-500">
-          Corte de los datos de SInCA: {FECHA_CORTE}. La app no se actualiza
-          sola con datos nuevos del dataset.
-        </p>
-      </Seccion>
-
-      <Seccion titulo="Normalización">
-        <p>
-          SInCA distribuye los espacios culturales en 11 planillas separadas,
-          una por categoría, y cada una nombra y da formato a los mismos datos
-          de manera distinta. El primer paso fue traducir las 11 planillas a un
-          mismo esquema, los mismos campos, con el mismo formato, para que
-          cualquier registro se pueda tratar igual sin importar de qué categoría
-          vino.
-        </p>
-      </Seccion>
-
-      <Seccion titulo="Limpieza">
-        <p>
-          Con los datos ya en un esquema común, la limpieza fue el paso en el
-          que se corrigieron y completaron los valores en sí. Se siguió un mismo
-          criterio en todo el proceso, usar siempre el dato más confiable
-          disponible, y no completar nada que no se pueda sostener con otro dato
-          ya presente en el registro.
-        </p>
-        <ul className="flex flex-col gap-2 list-disc pl-4 marker:text-neutral-600">
-          <li>
-            La provincia de cada espacio se calcula a partir de un código de
-            localidad numérico, no de la columna de texto libre (mucho más
-            propensa a errores de tipeo).
-          </li>
-          <li>
-            Los marcadores de "sin dato" que trae la fuente (como "s/d") se
-            tratan como campo vacío, no como si fueran un valor real.
-          </li>
-          <li>
-            Las variantes de un mismo nombre de localidad, por acentos o
-            mayúsculas inconsistentes, se unifican eligiendo la forma mejor
-            escrita, no la más repetida.
-          </li>
-          <li>
-            Los campos vacíos se completan solo cuando otro dato confiable del
-            mismo registro o de un vecino geográfico muy cercano lo resuelve sin
-            ambigüedad; si no hay esa certeza, queda como faltante.
-          </li>
-          <li>
-            Un puñado de correcciones puntuales se aplicó a mano para errores de
-            origen que no siguen ningún patrón general, verificadas cruzando
-            otras columnas del mismo registro.
-          </li>
-        </ul>
-        <p>
-          El departamento de cada espacio surge de los mismos primeros 5 dígitos
-          del código de localidad (2 de provincia + 3 de departamento). CABA es
-          un caso aparte: la fuente no llega a nivel comuna y siempre trae el
-          mismo código placeholder para toda la ciudad, así que su comuna se
-          resuelve por geocodificación, ubicando cada coordenada dentro del
-          polígono de una de las 15 comunas reales. Así se resolvieron 2625 de
-          los 2653 espacios porteños; los 28 restantes, sin coordenadas
-          confiables dentro de esos límites, quedan sin comuna asignada.
-        </p>
-      </Seccion>
-
-      <Seccion titulo="Qué se modificó de la base original">
-        <p>
-          Resumen de todos los tratamientos propios sobre los datos de SInCA
-          (datos.cultura.gob.ar), para que se pueda distinguir qué es dato
-          original y qué es corrección:
-        </p>
-        <ul className="flex flex-col gap-2 list-disc pl-4 marker:text-neutral-600">
-          <li>
-            No se descartó ningún registro: las 11 planillas suman{' '}
-            {TOTAL_ESPACIOS.toLocaleString('es-AR')} filas y la app muestra esas
-            mismas {TOTAL_ESPACIOS.toLocaleString('es-AR')}.
-          </li>
-          <li>
-            2 correcciones manuales de dato: un registro de CABA que en realidad
-            es de General San Martín, Buenos Aires (su propia localidad y
-            dirección lo delatan), y una biblioteca de Olavarría sin localidad,
-            completada por sus coordenadas.
-          </li>
-          <li>
-            114 registros con códigos de departamento de una nomenclatura
-            vencida reasignados al código vigente: 102 de Tierra del Fuego
-            (previos a la creación de Tolhuin, en 2017) y 12 de Chascomús.
-          </li>
-          <li>
-            El año 0 de Salas de Teatro se trata como dato faltante, no como año
-            real.
-          </li>
-          <li>
-            12 registros con la dirección o el nombre corregidos para que el
-            mapa de la ficha encuentre el lugar: en 10 la dirección de SInCA
-            tenía un número equivocado, una lista de calles o ninguna dirección,
-            y se reemplazó por la real; en 6 el nombre oficial no es el que usa
-            Google Maps y se busca con otro (4 de ellos coinciden con los
-            anteriores).
-          </li>
-          <li>
-            En 2 destacados se muestra un nombre distinto al de la fuente,
-            elegido a mano por la autora.
-          </li>
-        </ul>
-      </Seccion>
-
-      <Seccion titulo="Criterio de elección de visualización">
-        <p>
-          Se eligió un mapa coroplético, permitiendo comparar la oferta cultural
-          entre provincias de un vistazo.
-        </p>
-        <p>
-          Además, hay dos formas de ver ese color (Densidad y Total, alternables
-          con el selector arriba del mapa) porque cada una responde una pregunta
-          distinta. El Total muestra la cantidad bruta de espacios culturales de
-          cada provincia. La Densidad divide ese total por cada 100 mil
-          habitantes, para que una provincia chica no quede siempre opacada por
-          una grande solo por tener menos población. Ninguna reemplaza a la
-          otra, por eso conviven como dos vistas del mismo mapa en vez de
-          mezclarse en una sola métrica.
-        </p>
-        <p>
-          La rampa de color (celeste clarito a azul profundo, 5 escalones) es la
-          paleta secuencial "Blues" de ColorBrewer, elegida por ser legible con
-          cualquier tipo de daltonismo (protanopia, deuteranopia, tritanopia).
-          Los espacios sin dato de densidad se muestran en gris, no en el
-          escalón más claro de la rampa, para no confundir "sin datos" con
-          "poco".
-        </p>
-        <ul className="flex flex-col gap-2 list-disc pl-4 marker:text-neutral-600">
-          <li>
-            Los escalones se arman por cuantiles de la propia distribución (la
-            misma cantidad de provincias o departamentos en cada escalón), no
-            dividiendo el rango de valores en partes iguales. El total de
-            espacios está muy sesgado por CABA y Buenos Aires (miles) contra el
-            resto (decenas a cientos): con una escala lineal casi todo caía en
-            el primer escalón y el mapa se veía prácticamente de un solo color.
-          </li>
-          <li>
-            Al hacer zoom a una provincia, el choropleth de sus departamentos
-            usa la misma rampa pero calculada sobre los departamentos de todo el
-            país, no solo los de esa provincia, así el mismo color significa lo
-            mismo en cualquier provincia que se visite, sin depender de qué otra
-            se miró antes.
-          </li>
-        </ul>
-      </Seccion>
-
-      <Seccion titulo="Completitud de los datos">
-        <div className="grid grid-cols-2 gap-3">
-          <Metrica
-            valor={TOTAL_ESPACIOS.toLocaleString('es-AR')}
-            etiqueta="espacios culturales relevados en las 24 jurisdicciones"
-          />
-          <Metrica
-            valor={`${PCT_SIN_ANIO}%`}
-            etiqueta="de los espacios no tiene año de inauguración documentado"
-          />
-          <Metrica
-            valor={`${PCT_SIN_LOCALIDAD}%`}
-            etiqueta="de los espacios no tiene localidad documentada"
-          />
+          <Cifra valor="11" etiqueta="tipos de espacio" />
+          <Cifra valor="24" etiqueta="provincias, contando CABA" />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(ICONOS_POR_CATEGORIA).map(([categoria, Icon]) => (
+            <Chip key={categoria} icono={Icon}>
+              {categoria}
+            </Chip>
+          ))}
         </div>
         <p className="text-xs text-neutral-500">
-          El año varía mucho por categoría: cuatro categorías (bibliotecas
-          especializadas, cines, galerías de arte y librerías) directamente no
-          traen ese campo en la fuente.
+          Hecho por{' '}
+          <a
+            href="https://www.linkedin.com/in/paula-kozak/"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-accent hover:underline"
+          >
+            Pau Kozak
+          </a>{' '}
+          para el Concurso Nacional de Visualización de Datos 2026 "Contar con
+          Datos", de la Secretaría de Innovación, Ciencia y Tecnología de la
+          Nación y la Universidad de San Andrés.
         </p>
+      </Seccion>
+
+      <Seccion titulo="De las planillas al mapa">
+        <div className="grid grid-cols-3 gap-2">
+          {FUENTES.map(({ nombre, aporta, de, href, icono: Icon }) => (
+            <a
+              key={nombre}
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="flex flex-col items-center gap-1 rounded-xl border border-neutral-800 px-2 py-3 text-center transition-colors hover:border-accent"
+            >
+              <Icon className="h-5 w-5 text-accent" aria-hidden="true" />
+              <span className="font-semibold text-accent">{nombre}</span>
+              <span className="text-xs leading-snug text-neutral-200">
+                {aporta}
+              </span>
+              <span className="text-[11px] leading-snug text-neutral-500">
+                {de}
+              </span>
+            </a>
+          ))}
+        </div>
+        <Flecha />
+        <Etapa icono={Table2} titulo="Unificar">
+          <p>11 planillas con formatos distintos pasaron a tener uno solo.</p>
+        </Etapa>
+        <Flecha />
+        <Etapa icono={MapPin} titulo="Limpiar y ubicar">
+          <p>Se usa el dato más confiable. Ante la duda, queda vacío.</p>
+          <Barra
+            etiqueta="Espacios de CABA con su comuna"
+            valor={`${CABA_CON_COMUNA} de ${CABA_TOTAL}`}
+            porcentaje={(CABA_CON_COMUNA / CABA_TOTAL) * 100}
+          />
+          <Detalle titulo="Ver las reglas de limpieza">
+            <p>
+              La provincia sale del código numérico de localidad, porque la
+              columna escrita con palabras tiene más errores de tipeo.
+            </p>
+            <p>"s/d" y otras marcas de "sin dato" cuentan como campo vacío.</p>
+            <p>
+              Si una localidad aparece escrita de varias formas, queda la mejor
+              escrita, aunque no sea la más repetida.
+            </p>
+            <p>
+              Un campo vacío solo se completa si otro dato confiable del mismo
+              registro o de un vecino muy cercano lo resuelve sin dudas.
+            </p>
+            <p>
+              Algunos errores sueltos se corrigieron a mano, comprobando con
+              otras columnas del mismo registro.
+            </p>
+            <p>
+              El departamento sale de los primeros 5 dígitos del código de
+              localidad (2 de provincia y 3 de departamento). En CABA la fuente
+              no distingue comunas, así que se calcula según en cuál de las 15
+              caen las coordenadas. Los {CABA_TOTAL - CABA_CON_COMUNA} espacios
+              sin coordenadas confiables quedan sin comuna.
+            </p>
+          </Detalle>
+        </Etapa>
         <p className="text-xs text-neutral-500">
-          Año y localidad no son los únicos con faltantes: web, mail, teléfono,
-          gestión, subcategoría y departamento también tienen huecos, algunos
-          grandes, en distinta medida por categoría.
+          Los datos de SInCA son del {FECHA_CORTE} y no se actualizan solos.
         </p>
       </Seccion>
 
-      <Seccion titulo="Limitaciones de las coordenadas">
-        <p>
-          Cerca de 200 de los {TOTAL_ESPACIOS.toLocaleString('es-AR')} espacios
-          traen coordenadas que caen fuera de la provincia que el propio
-          registro declara. Cerca de 130 son de Buenos Aires, sobre todo
-          librerías, y varias comparten exactamente la misma coordenada aunque
-          sean de localidades distintas, algo que parece un valor de reemplazo
-          de la fuente y no un error puntual. No se corrigieron ni se
-          descartaron: sin la dirección real de cada uno no hay forma de
-          reubicarlos con certeza.
-        </p>
-        <p>
-          Esto no altera los conteos ni la densidad, porque la provincia y el
-          departamento de cada espacio salen del código de localidad y no de las
-          coordenadas. Sí puede afectar la ubicación en el mapa de la ficha de
-          un espacio, que se busca por nombre, dirección y localidad y recién
-          usa las coordenadas cuando falta la dirección.
-        </p>
-      </Seccion>
-
-      <Seccion titulo="Destacados de cada provincia">
-        <p>
-          Los eligió a mano la autora del proyecto, provincia por provincia, sin
-          ayuda de IA ni de ningún criterio automático. No reflejan un ranking
-          de importancia, sino una selección que intenta mostrar variedad de
-          categorías y de partes del territorio.
-        </p>
-      </Seccion>
-
-      <Seccion titulo="Asistencia de inteligencia artificial">
-        <p>
-          Herramienta usada: Claude Code (Anthropic), un asistente de
-          programación. No se usó ninguna otra herramienta de IA. Se empleó
-          únicamente como asistencia de código, bajo dirección y revisión
-          humana, y no para crear la visualización ni los datos.
-        </p>
-        <ul className="flex flex-col gap-2 list-disc pl-4 marker:text-neutral-600">
-          <li>
-            <strong className="font-medium text-neutral-200">
-              Aplicación web.
-            </strong>{' '}
-            Escritura del código del mapa, los paneles, los filtros y el
-            buscador, y de los tests, a partir de un plan de trabajo por etapas
-            y de un diseño visual definidos por la autora, que revisó cada
-            entrega.
-          </li>
-          <li>
-            <strong className="font-medium text-neutral-200">
-              Pipeline de datos.
-            </strong>{' '}
-            Escritura de los scripts que descargan, normalizan, cruzan y
-            simplifican los datos de SInCA, Georef e INDEC. Los criterios de
-            limpieza (qué se corrige, qué se completa y qué se deja como
-            faltante) los fijó la autora; la IA los programó. Ninguna cifra ni
-            registro fue generado o inventado por IA: todo proviene de las
-            fuentes citadas arriba.
-          </li>
+      <Seccion titulo="Qué se cambió de la base original">
+        <ul className="flex flex-col divide-y divide-neutral-800">
+          {CAMBIOS.map(({ numero, texto }) => (
+            <li key={texto} className="flex items-baseline gap-3 py-1.5">
+              <span className="w-12 shrink-0 text-right font-mono text-lg text-accent">
+                {numero}
+              </span>
+              <span>{texto}</span>
+            </li>
+          ))}
         </ul>
+        <Detalle titulo="Ver cada cambio">
+          <p>
+            Son todos los cambios propios sobre los datos de SInCA
+            (datos.cultura.gob.ar). Las 11 planillas suman{' '}
+            {formatNumero(TOTAL_ESPACIOS)} filas y la app muestra las mismas.
+          </p>
+          <p>
+            Los 2 corregidos a mano son un registro que figuraba en CABA pero es
+            de General San Martín, Buenos Aires, y una biblioteca de Olavarría
+            sin localidad que se completó con sus coordenadas.
+          </p>
+          <p>
+            Los 114 códigos viejos son 102 de Tierra del Fuego, anteriores a la
+            creación de Tolhuin en 2017, y 12 de Chascomús.
+          </p>
+          <p>El año 0 de algunas salas de teatro cuenta como dato faltante.</p>
+          <p>
+            Los 12 registros se corrigieron para que el mapa de su ficha
+            encuentre el lugar. En 10 la dirección estaba mal o faltaba, y en 6
+            Google Maps usa otro nombre. Hay 4 en los dos grupos.
+          </p>
+          <p>
+            En 2 destacados la autora eligió un nombre distinto al de la fuente.
+          </p>
+        </Detalle>
+      </Seccion>
+
+      <Seccion titulo="Cómo leer los colores">
+        <RampaColores conSinDatos />
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-neutral-800 p-3">
+            <h4 className="font-semibold text-neutral-100">Total</h4>
+            <p className="text-xs text-neutral-400">
+              Cuántos espacios hay en cada lugar
+            </p>
+          </div>
+          <div className="rounded-xl border border-neutral-800 p-3">
+            <h4 className="font-semibold text-neutral-100">Densidad</h4>
+            <p className="text-xs text-neutral-400">
+              Espacios cada 100.000 habitantes, para comparar chicas con grandes
+            </p>
+          </div>
+        </div>
+        <ComparacionDeEscalas />
+        <Detalle titulo="Por qué este mapa y estos colores">
+          <p>
+            Un mapa coroplético pinta cada provincia según su valor y permite
+            compararlas rápido. Total y densidad responden preguntas distintas,
+            por eso no se mezclan en un solo número.
+          </p>
+          <p>
+            Los escalones son cuantiles. CABA y Buenos Aires tienen miles de
+            espacios y el resto decenas o cientos, así que con partes iguales
+            casi todo quedaba del mismo color.
+          </p>
+          <p>
+            La paleta es "Blues" de ColorBrewer, legible con protanopia,
+            deuteranopia y tritanopia. El gris evita confundir "sin datos" con
+            "poco".
+          </p>
+          <p>
+            Los departamentos usan la misma paleta, calculada con los de todo el
+            país. Un color significa lo mismo en cualquier provincia.
+          </p>
+        </Detalle>
+      </Seccion>
+
+      <Seccion titulo="Qué datos faltan o fallan">
+        <Barra
+          etiqueta="Sin año de inauguración"
+          valor={`${formatNumero(PCT_SIN_ANIO)}%`}
+          porcentaje={PCT_SIN_ANIO}
+        />
+        <Barra
+          etiqueta="Coordenadas fuera de su provincia"
+          valor={`cerca de ${APROX_FUERA_DE_PROVINCIA}`}
+          porcentaje={(APROX_FUERA_DE_PROVINCIA / TOTAL_ESPACIOS) * 100}
+        />
+        <Barra
+          etiqueta="Sin localidad"
+          valor={`${formatNumero(PCT_SIN_LOCALIDAD)}%`}
+          porcentaje={PCT_SIN_LOCALIDAD}
+        />
+        <Detalle>
+          <p>
+            Bibliotecas especializadas, cines, galerías de arte y librerías no
+            tienen el campo del año en la fuente.
+          </p>
+          <p>
+            También hay huecos en web, mail, teléfono, gestión, subcategoría y
+            departamento, distintos según la categoría.
+          </p>
+          <p>
+            Cerca de 130 de las coordenadas mal ubicadas son de Buenos Aires,
+            sobre todo librerías. Varias se repiten en localidades distintas y
+            parecen un valor de relleno. No se corrigieron ni se borraron porque
+            falta la dirección real.
+          </p>
+          <p>
+            Los conteos y la densidad no cambian, porque salen del código de
+            localidad. Puede fallar el mapa de una ficha, que usa las
+            coordenadas cuando no hay dirección.
+          </p>
+        </Detalle>
+      </Seccion>
+
+      <Seccion titulo="Los destacados">
+        <p>
+          Fueron elegidos a mano, provincia por provincia, sin criterios
+          automáticos. No son un ranking, buscan mostrar variedad de categorías
+          y lugares.
+        </p>
       </Seccion>
     </ModalInfoContent>
   )
