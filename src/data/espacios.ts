@@ -59,10 +59,25 @@ interface EspaciosProvinciaJSON {
   espacios: FilaEspacio[]
 }
 
+// El panel y la vista completa piden la misma provincia: se decodifica (hasta
+// ~2500 filas) una sola vez. Nadie modifica la lista que recibe.
+const cache = new Map<string, Promise<Espacio[]>>()
+
+export function cargarEspacios(provinciaId: string): Promise<Espacio[]> {
+  let carga = cache.get(provinciaId)
+  if (!carga) {
+    carga = decodificarEspacios(provinciaId)
+    cache.set(provinciaId, carga)
+    // Un fallo no se cachea, así "Reintentar" vuelve a pedirlo.
+    carga.catch(() => cache.delete(provinciaId))
+  }
+  return carga
+}
+
 /** Carga diferida del JSON de espacios de una provincia (uno por archivo, ver
  * scripts/process-data.mjs) — así el drill-down no baja los 11.234 espacios
  * del país de una sola vez, solo los de la provincia que se abre. */
-export async function cargarEspacios(provinciaId: string): Promise<Espacio[]> {
+async function decodificarEspacios(provinciaId: string): Promise<Espacio[]> {
   const mod = await import(`./espacios/${provinciaId}.json`)
   const { categorias, subcategorias, gestiones, departamentos, localidades, espacios } =
     mod.default as unknown as EspaciosProvinciaJSON

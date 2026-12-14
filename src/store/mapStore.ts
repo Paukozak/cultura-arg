@@ -161,7 +161,11 @@ export const useMapStore = create<MapState>((set) => ({
     set((state) => {
       const siguiente = state.tema === 'dark' ? 'light' : 'dark'
       document.documentElement.dataset.theme = siguiente
-      localStorage.setItem(TEMA_KEY, siguiente)
+      try {
+        localStorage.setItem(TEMA_KEY, siguiente)
+      } catch {
+        // Almacenamiento bloqueado: el tema cambia igual, no se recuerda.
+      }
       return { tema: siguiente }
     }),
   paginaNoEncontrada: false,

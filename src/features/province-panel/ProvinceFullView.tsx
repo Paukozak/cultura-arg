@@ -19,6 +19,7 @@ import {
   type ModoAgrupador,
 } from './agruparEspacios'
 import { ICONOS_POR_CATEGORIA, ICONO_POR_DEFECTO } from './categoriaIcons'
+import { correos, enlaceWeb } from './contacto'
 import { nombreMostradoPara } from './curaduriaDestacados'
 import { EspacioFoto } from './EspacioFoto'
 import {
@@ -139,6 +140,8 @@ function Fila({
 
 function Ficha({ espacio }: { espacio: Espacio }) {
   const Icono = ICONOS_POR_CATEGORIA[espacio.categoria] ?? ICONO_POR_DEFECTO
+  const mails = espacio.mail ? correos(espacio.mail) : []
+  const hrefWeb = espacio.web ? enlaceWeb(espacio.web) : null
   return (
     <div className="flex flex-col gap-5">
       <EspacioFoto
@@ -205,28 +208,31 @@ function Ficha({ espacio }: { espacio: Espacio }) {
           {espacio.telefono && (
             <div className="text-neutral-300">☎ {espacio.telefono}</div>
           )}
-          {espacio.mail && (
+          {mails.map((mail) => (
             <a
-              href={`mailto:${espacio.mail}`}
-              className="text-accent hover:underline"
+              key={mail}
+              href={`mailto:${mail}`}
+              className="break-all text-accent hover:underline"
             >
-              {espacio.mail}
+              {mail}
             </a>
+          ))}
+          {espacio.mail && mails.length === 0 && (
+            <div className="break-all text-neutral-300">{espacio.mail}</div>
           )}
-          {espacio.web && (
-            <a
-              href={
-                espacio.web.startsWith('http')
-                  ? espacio.web
-                  : `https://${espacio.web}`
-              }
-              target="_blank"
-              rel="noreferrer"
-              className="truncate text-accent hover:underline"
-            >
-              {espacio.web}
-            </a>
-          )}
+          {espacio.web &&
+            (hrefWeb ? (
+              <a
+                href={hrefWeb}
+                target="_blank"
+                rel="noreferrer"
+                className="truncate text-accent hover:underline"
+              >
+                {espacio.web}
+              </a>
+            ) : (
+              <div className="truncate text-neutral-300">{espacio.web}</div>
+            ))}
         </div>
       )}
 

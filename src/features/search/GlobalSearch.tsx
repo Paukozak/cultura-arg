@@ -1,6 +1,13 @@
 import { MapPin } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import { useMapStore } from '../../store/mapStore'
 import { useMediaQuery } from '../../utils/useMediaQuery'
 import {
@@ -14,6 +21,8 @@ import {
 } from './buscarGlobal'
 
 const QUERY_MINIMA = 2
+const ID_LISTA = 'resultados-busqueda-global'
+const idOpcion = (i: number) => `${ID_LISTA}-${i}`
 
 export function GlobalSearch() {
   // En mobile el input es angosto: el placeholder completo queda cortado.
@@ -39,14 +48,27 @@ export function GlobalSearch() {
     (s) => s.abrirVistaCompletaPorDepartamento,
   )
 
-  // Precarga apenas monta el buscador (siempre visible en el header), no
-  // recién al primer tipeo: para cuando el usuario termina de escribir las
-  // 2 letras mínimas, el índice ya está listo en la enorme mayoría de los
-  // casos, sin haber bloqueado la carga inicial de la página (ver el
-  // comentario en buscarGlobal.ts).
-  useEffect(() => {
-    precargarIndiceBusqueda().then(() => setIndiceListoTick((t) => t + 1))
+  const cargarIndice = useCallback(() => {
+    precargarIndiceBusqueda()
+      .then(() => setIndiceListoTick((t) => t + 1))
+      // Sin red: quedan las provincias y departamentos; se reintenta al
+      // volver a enfocar el buscador.
+      .catch(() => {})
   }, [])
+
+  // Precarga sin que nadie haya tipeado todavía, pero recién cuando el
+  // navegador está libre: el índice (~190 kB comprimido) no compite con la
+  // primera pantalla ni con la animación de entrada del mapa. Al enfocar el
+  // buscador se pide enseguida (ver `onFocus`). Safari no tiene
+  // `requestIdleCallback`: ahí, un timeout corto.
+  useEffect(() => {
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(cargarIndice, { timeout: 3000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = setTimeout(cargarIndice, 1500)
+    return () => clearTimeout(id)
+  }, [cargarIndice])
 
   // `indiceListoTick` no lo lee `buscarGlobal` directamente (lee el módulo
   // cacheado en buscarGlobal.ts), está a propósito para forzar el
@@ -76,6 +98,14 @@ export function GlobalSearch() {
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [abierto])
 
+  // Con el teclado, el resultado activo puede quedar fuera de la parte
+  // visible de la lista. (`?.`: jsdom no implementa `scrollIntoView`.)
+  useEffect(() => {
+    document
+      .getElementById(idOpcion(indiceActivo))
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [indiceActivo])
+
   function elegir(resultado: ResultadoBusqueda) {
     // En los tres casos, seleccionar la provincia primero (dispara el zoom
     // de la Etapa 6) y recién después abrir ficha/lista — al revés,
@@ -98,7 +128,13 @@ export function GlobalSearch() {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (!abierto || resultados.length === 0) return
+    if (!abierto) return
+    // Antes del chequeo de resultados: "Sin resultados" también se cierra.
+    if (e.key === 'Escape') {
+      setAbierto(false)
+      return
+    }
+    if (resultados.length === 0) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setIndiceActivo((i) => Math.min(i + 1, resultados.length - 1))
@@ -108,8 +144,6 @@ export function GlobalSearch() {
     } else if (e.key === 'Enter') {
       e.preventDefault()
       elegir(resultados[indiceActivo])
-    } else if (e.key === 'Escape') {
-      setAbierto(false)
     }
   }
 
@@ -123,7 +157,10 @@ export function GlobalSearch() {
           setQuery(e.target.value)
           setAbierto(true)
         }}
-        onFocus={() => setAbierto(true)}
+        onFocus={() => {
+          setAbierto(true)
+          cargarIndice()
+        }}
         onKeyDown={onKeyDown}
         placeholder={
           esMobil
@@ -134,13 +171,18 @@ export function GlobalSearch() {
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={abierto && hayQuery}
-        aria-controls="resultados-busqueda-global"
+        aria-controls={ID_LISTA}
+        aria-activedescendant={
+          abierto && hayQuery && resultados.length > 0
+            ? idOpcion(indiceActivo)
+            : undefined
+        }
       />
 
       <AnimatePresence>
         {abierto && hayQuery && (
           <motion.div
-            id="resultados-busqueda-global"
+            id={ID_LISTA}
             role="listbox"
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
@@ -177,6 +219,7 @@ export function GlobalSearch() {
                 return (
                   <button
                     key={clave}
+                    id={idOpcion(i)}
                     type="button"
                     role="option"
                     aria-selected={i === indiceActivo}

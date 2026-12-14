@@ -1,5 +1,6 @@
 import type { Espacio } from '../../data/espacios'
 import { normalizar } from '../../utils/texto'
+import { nombreMostradoPara } from './curaduriaDestacados'
 
 export type Orden = 'alfabetico' | 'anio-asc' | 'anio-desc' | 'categoria'
 
@@ -13,13 +14,20 @@ export const ORDEN_LABEL: Record<Orden, string> = {
 /** Extraída de ProvinceFullView.tsx (Etapa 5) para poder testearla sin
  * montar el componente — es la pieza con más lógica pura de la vista
  * completa (orden, filtros combinables, búsqueda insensible a acentos). */
+/** El nombre que ve la persona: el curado a mano si existe. */
+function nombreVisible(e: Espacio): string {
+  return nombreMostradoPara(e.id) ?? e.nombre ?? ''
+}
+
+// Un solo `Collator` reutilizado: ordenar miles de filas con
+// `localeCompare(x, 'es')` es bastante más lento.
+const { compare: comparar } = new Intl.Collator('es')
+
 export function ordenarEspacios(espacios: Espacio[], orden: Orden): Espacio[] {
   const arr = [...espacios]
   switch (orden) {
     case 'alfabetico':
-      return arr.sort((a, b) =>
-        (a.nombre ?? '').localeCompare(b.nombre ?? '', 'es'),
-      )
+      return arr.sort((a, b) => comparar(nombreVisible(a), nombreVisible(b)))
     case 'anio-asc':
       return arr.sort(
         (a, b) =>
@@ -33,8 +41,8 @@ export function ordenarEspacios(espacios: Espacio[], orden: Orden): Espacio[] {
     case 'categoria':
       return arr.sort(
         (a, b) =>
-          a.categoria.localeCompare(b.categoria, 'es') ||
-          (a.nombre ?? '').localeCompare(b.nombre ?? '', 'es'),
+          comparar(a.categoria, b.categoria) ||
+          comparar(nombreVisible(a), nombreVisible(b)),
       )
   }
 }
@@ -74,6 +82,7 @@ export function filtrarEspacios(
     resultado = resultado.filter(
       (e) =>
         normalizar(e.nombre ?? '').includes(q) ||
+        normalizar(nombreMostradoPara(e.id) ?? '').includes(q) ||
         normalizar(e.localidad ?? '').includes(q),
     )
   }

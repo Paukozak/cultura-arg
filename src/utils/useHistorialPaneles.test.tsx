@@ -127,6 +127,38 @@ describe('useHistorialPaneles', () => {
     expect(estado.provinciaSeleccionada).toBe(PROVINCIA_ID)
   })
 
+  it('cerrar lo que vino en la URL de entrada no retrocede fuera del sitio', () => {
+    irA(`/provincia/${PROVINCIA_SLUG}/espacios`)
+    const retroceder = vi.spyOn(window.history, 'go')
+    renderHook(() => useHistorialPaneles())
+
+    act(() => {
+      useMapStore.getState().setVistaCompleta(false)
+    })
+    expect(window.location.pathname).toBe(`/provincia/${PROVINCIA_SLUG}`)
+
+    act(() => {
+      useMapStore.getState().seleccionarProvincia(null)
+    })
+    expect(window.location.pathname).toBe('/')
+    expect(retroceder).not.toHaveBeenCalled()
+    retroceder.mockRestore()
+  })
+
+  it('"adelante" del navegador reabre el panel de la URL', () => {
+    irA('/')
+    renderHook(() => useHistorialPaneles())
+
+    act(() => {
+      irA(`/provincia/${PROVINCIA_SLUG}`)
+      window.dispatchEvent(
+        new PopStateEvent('popstate', { state: { ccaPanel: 1 } }),
+      )
+    })
+
+    expect(useMapStore.getState().provinciaSeleccionada).toBe(PROVINCIA_ID)
+  })
+
   it('cerrar la vista completa con el botón "volver" no deja una entrada fantasma: un atrás real después cierra el nivel siguiente, no uno de más', async () => {
     irA('/')
     renderHook(() => useHistorialPaneles())

@@ -41,6 +41,15 @@ function urlParaEstado(
   return vistaCompleta ? `/provincia/${slug}/espacios` : `/provincia/${slug}`
 }
 
+/** Qué pide una URL: la provincia (`null` si no corresponde a ninguna) y si
+ * es la de la vista completa. */
+function leerRuta(pathname: string) {
+  const coincidencia = pathname.match(/^\/provincia\/([^/]+)(\/espacios)?\/?$/)
+  const slug = coincidencia?.[1]
+  const id = (slug ? ID_POR_SLUG.get(slug) : undefined) ?? null
+  return { id, vistaCompleta: Boolean(coincidencia?.[2]) }
+}
+
 /**
  * Sincroniza los paneles superpuestos (provincia elegida, vista completa)
  * con el historial del navegador: abrir uno agrega una entrada de
@@ -73,12 +82,14 @@ export function useHistorialPaneles() {
   const entradasEmpujadas = useRef(0)
   // La restauración de abajo dispara `seleccionarProvincia`/`abrirVistaCompleta`,
   // pero ese cambio de store recién se ve reflejado en un re-render
-  // posterior: la primera corrida del efecto que empuja historial (más
-  // abajo) todavía ve la `profundidad` vieja (0) mientras `entradasEmpujadas`
-  // ya fue adelantada a la profundidad restaurada, así que sin esta bandera
-  // ese primer pase la interpretaría como un descenso y llamaría a
-  // `history.go` de más, pisando la restauración recién hecha.
-  const primeraCorridaEmpuje = useRef(true)
+  // posterior. Mientras tanto, el efecto que empuja historial (más abajo)
+  // todavía ve la `profundidad` vieja y la tomaría por un descenso: espera a
+  // que llegue la restaurada.
+  const restauracionPendiente = useRef<number | null>(null)
+  // Niveles que vinieron en la URL con la que se cargó la página: no tienen
+  // una entrada propia debajo, así que al cerrarlos no hay que retroceder
+  // (`history.go` sacaba a la persona del sitio).
+  const nivelesSinEntrada = useRef(0)
   // Marca que el próximo descenso de profundidad vino de un popstate (gesto
   // o botón atrás): el navegador ya movió el historial solo, no hay que
   // compensarlo llamando a `history.go` de nuevo.
@@ -103,20 +114,15 @@ export function useHistorialPaneles() {
     const { pathname } = window.location
     if (pathname === '/') return
 
-    const coincidencia = pathname.match(
-      /^\/provincia\/([^/]+)(\/espacios)?\/?$/,
-    )
-    const slug = coincidencia?.[1]
-    const id = slug ? ID_POR_SLUG.get(slug) : undefined
-    if (!coincidencia || !id) {
+    const { id, vistaCompleta: vistaCompletaInicial } = leerRuta(pathname)
+    if (!id) {
       setPaginaNoEncontrada(true)
       return
     }
-    const sufijoEspacios = coincidencia[2]
-
-    const vistaCompletaInicial = Boolean(sufijoEspacios)
     const profundidadInicial = vistaCompletaInicial ? 2 : 1
     entradasEmpujadas.current = profundidadInicial
+    nivelesSinEntrada.current = profundidadInicial
+    restauracionPendiente.current = profundidadInicial
     history.replaceState(
       { ccaPanel: profundidadInicial },
       '',
@@ -129,9 +135,9 @@ export function useHistorialPaneles() {
   }, [seleccionarProvincia, abrirVistaCompleta, setPaginaNoEncontrada])
 
   useEffect(() => {
-    if (primeraCorridaEmpuje.current) {
-      primeraCorridaEmpuje.current = false
-      return
+    if (restauracionPendiente.current !== null) {
+      if (profundidad !== restauracionPendiente.current) return
+      restauracionPendiente.current = null
     }
     if (profundidad > entradasEmpujadas.current) {
       for (let i = entradasEmpujadas.current; i < profundidad; i++) {
@@ -143,15 +149,24 @@ export function useHistorialPaneles() {
       }
       entradasEmpujadas.current = profundidad
     } else if (profundidad < entradasEmpujadas.current) {
-      const diferencia = entradasEmpujadas.current - profundidad
+      // Solo se retrocede por las entradas que de verdad se empujaron.
+      const piso = nivelesSinEntrada.current
+      const reales = entradasEmpujadas.current - Math.max(profundidad, piso)
       entradasEmpujadas.current = profundidad
+      nivelesSinEntrada.current = Math.min(piso, profundidad)
       if (cerrandoPorGesto.current) {
         cerrandoPorGesto.current = false
-      } else {
+      } else if (reales > 0) {
         corrigiendoHistorial.current = true
-        history.go(-diferencia)
+        history.go(-reales)
+      } else {
+        history.replaceState(
+          { ccaPanel: profundidad },
+          '',
+          urlParaEstado(provinciaSeleccionada, vistaCompleta),
+        )
       }
-    } else {
+    } else if (profundidad > 0) {
       // La profundidad no cambió pero el contenido sí (p. ej. se eligió otra
       // provincia con el panel ya abierto, sin cerrarlo primero): la URL
       // quedaría mostrando la provincia vieja si no se sincroniza acá.
@@ -166,10 +181,28 @@ export function useHistorialPaneles() {
   }, [profundidad, provinciaSeleccionada, vistaCompleta])
 
   useEffect(() => {
-    function onPopState() {
+    function onPopState(e: PopStateEvent) {
       if (corrigiendoHistorial.current) {
         corrigiendoHistorial.current = false
+        // La entrada a la que se llegó puede ser de un nivel más alto que el
+        // actual (p. ej. se volvió al mapa desde un link compartido).
+        history.replaceState(
+          { ccaPanel: profundidad },
+          '',
+          urlParaEstado(provinciaSeleccionada, vistaCompleta),
+        )
         return
+      }
+      // "Adelante" del navegador: reabre lo que dice la URL en vez de cerrar.
+      const destino = (e.state as { ccaPanel?: number } | null)?.ccaPanel
+      if (destino !== undefined && destino > profundidad) {
+        const ruta = leerRuta(window.location.pathname)
+        if (ruta.id) {
+          entradasEmpujadas.current = destino
+          if (ruta.id !== provinciaSeleccionada) seleccionarProvincia(ruta.id)
+          if (ruta.vistaCompleta) abrirVistaCompleta()
+          return
+        }
       }
       cerrandoPorGesto.current = true
       if (vistaCompleta) {
@@ -186,9 +219,11 @@ export function useHistorialPaneles() {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [
+    profundidad,
     vistaCompleta,
     provinciaSeleccionada,
     setVistaCompleta,
     seleccionarProvincia,
+    abrirVistaCompleta,
   ])
 }

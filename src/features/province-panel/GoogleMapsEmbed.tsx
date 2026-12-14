@@ -72,7 +72,7 @@ export function GoogleMapsEmbed(props: Props) {
           title={`Mapa de ${props.espacio.nombre ?? props.espacio.categoria}`}
           src={embedSrc}
           className={`${alto} w-full rounded-lg border border-neutral-800`}
-          referrerPolicy="no-referrer-when-downgrade"
+          referrerPolicy="strict-origin-when-cross-origin"
         />
       ) : (
         <div

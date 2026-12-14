@@ -3,18 +3,23 @@ import { provinciasGeo } from '../../data/provincias'
 import { normalizar } from '../../utils/texto'
 import { nombreMostradoPara } from '../province-panel/curaduriaDestacados'
 
+// Las versiones normalizadas (`*Norm`) se calculan una vez al cargar, no en
+// cada tecla: son ~11 mil entradas.
 interface EntradaIndiceEspacio {
   id: string
   nombre: string
   categoria: string
   localidad: string | null
   provinciaId: string
+  nombreNorm: string
+  localidadNorm: string | null
 }
 
 interface EntradaIndiceLocalidad {
   localidad: string
   provinciaId: string
   cantidadEspacios: number
+  localidadNorm: string
 }
 
 // Filas tal como las emite `process-data.mjs`: tuplas posicionales en vez de
@@ -59,13 +64,18 @@ export function precargarIndiceBusqueda(): Promise<void> {
       const { categorias, espacios } =
         espaciosMod.default as unknown as IndiceBusquedaJSON
       indiceEspacios = espacios.map(
-        ([id, nombre, categoriaIdx, localidad, provinciaId]) => ({
-          id,
-          nombre,
-          categoria: categorias[categoriaIdx],
-          localidad,
-          provinciaId,
-        }),
+        ([id, nombre, categoriaIdx, localidad, provinciaId]) => {
+          const nombreEfectivo = nombreMostradoPara(id) ?? nombre
+          return {
+            id,
+            nombre: nombreEfectivo,
+            categoria: categorias[categoriaIdx],
+            localidad,
+            provinciaId,
+            nombreNorm: normalizar(nombreEfectivo),
+            localidadNorm: localidad ? normalizar(localidad) : null,
+          }
+        },
       )
       const localidadesFilas =
         localidadesMod.default as unknown as FilaIndiceLocalidad[]
@@ -74,8 +84,14 @@ export function precargarIndiceBusqueda(): Promise<void> {
           localidad,
           provinciaId,
           cantidadEspacios,
+          localidadNorm: normalizar(localidad),
         }),
       )
+    })
+    // Sin esto, un corte de red dejaba la promesa rechazada cacheada y la
+    // búsqueda de espacios no volvía a funcionar hasta recargar.
+    cargaEnCurso.catch(() => {
+      cargaEnCurso = null
     })
   }
   return cargaEnCurso
@@ -123,12 +139,28 @@ const MAX_DEPARTAMENTOS = 5
 const MAX_LOCALIDADES = 5
 const MAX_ESPACIOS = 8
 
-function coincidencia(campo: string, q: string): 0 | 1 | 2 {
-  const norm = normalizar(campo)
+/** 2 = coincidencia exacta, 1 = contiene, 0 = nada. `norm` ya viene
+ * normalizado. */
+function coincidencia(norm: string, q: string): 0 | 1 | 2 {
   if (norm === q) return 2
-  if (norm.startsWith(q)) return 1
   return norm.includes(q) ? 1 : 0
 }
+
+const PROVINCIAS_BUSCABLES = provinciasGeo.features.map((f) => {
+  const { id, nombre, nombreCompleto } = f.properties
+  return {
+    id,
+    nombre,
+    nombreNorm: normalizar(nombre),
+    nombreCompletoNorm: normalizar(nombreCompleto),
+    aliasNorm: (ALIAS_PROVINCIA[id] ?? []).map(normalizar),
+  }
+})
+
+const DEPARTAMENTOS_BUSCABLES = departamentosResumen.map((d) => ({
+  ...d,
+  nombreNorm: normalizar(d.nombre),
+}))
 
 function porRelevancia(
   a: [ResultadoBusqueda, number],
@@ -142,13 +174,12 @@ export function buscarGlobal(query: string): ResultadoBusqueda[] {
   if (!q || q.length < 2) return []
 
   const provincias: [ResultadoBusqueda, number][] = []
-  for (const feature of provinciasGeo.features) {
-    const { id, nombre } = feature.properties
-    const alias = ALIAS_PROVINCIA[id] ?? []
+  for (const p of PROVINCIAS_BUSCABLES) {
+    const { id, nombre } = p
     const rank = Math.max(
-      coincidencia(nombre, q),
-      coincidencia(feature.properties.nombreCompleto, q),
-      ...alias.map((a) => (normalizar(a).includes(q) ? 2 : 0)),
+      coincidencia(p.nombreNorm, q),
+      coincidencia(p.nombreCompletoNorm, q),
+      ...p.aliasNorm.map((a) => (a.includes(q) ? 2 : 0)),
     )
     if (rank > 0) provincias.push([{ tipo: 'provincia', id, nombre }, rank])
   }
@@ -159,8 +190,8 @@ export function buscarGlobal(query: string): ResultadoBusqueda[] {
   // los índices de localidad/espacio de abajo: no hace falta esperar
   // `precargarIndiceBusqueda` para que aparezcan resultados.
   const departamentos: [ResultadoBusqueda, number][] = []
-  for (const d of departamentosResumen) {
-    const rank = coincidencia(d.nombre, q)
+  for (const d of DEPARTAMENTOS_BUSCABLES) {
+    const rank = coincidencia(d.nombreNorm, q)
     if (rank > 0) {
       departamentos.push([
         {
@@ -179,7 +210,7 @@ export function buscarGlobal(query: string): ResultadoBusqueda[] {
 
   const localidades: [ResultadoBusqueda, number][] = []
   for (const l of indiceLocalidades ?? []) {
-    const rank = coincidencia(l.localidad, q)
+    const rank = coincidencia(l.localidadNorm, q)
     if (rank > 0) {
       localidades.push([
         {
@@ -197,17 +228,16 @@ export function buscarGlobal(query: string): ResultadoBusqueda[] {
 
   const espacios: [ResultadoBusqueda, number][] = []
   for (const e of indiceEspacios ?? []) {
-    const nombreEfectivo = nombreMostradoPara(e.id) ?? e.nombre
     const rank = Math.max(
-      coincidencia(nombreEfectivo, q),
-      e.localidad ? coincidencia(e.localidad, q) : 0,
+      coincidencia(e.nombreNorm, q),
+      e.localidadNorm ? coincidencia(e.localidadNorm, q) : 0,
     )
     if (rank > 0) {
       espacios.push([
         {
           tipo: 'espacio',
           id: e.id,
-          nombre: nombreEfectivo,
+          nombre: e.nombre,
           provinciaId: e.provinciaId,
           categoria: e.categoria,
           localidad: e.localidad,

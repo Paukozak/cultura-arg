@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# El workflow solo lee el repo: sin permiso de escritura para el token.
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest

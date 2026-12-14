@@ -93,6 +93,7 @@ export function SugerenciasInline() {
                 id="sugerencia-mensaje"
                 name="message"
                 rows={4}
+                maxLength={5000}
                 value={mensaje}
                 onChange={(e) => setMensaje(e.target.value)}
                 disabled={enviando}

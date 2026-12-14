@@ -53,7 +53,13 @@ export default defineConfig({
         // aparte, no reempaquetados en cada build del código de la app) en
         // vez de dejar que engrosen el chunk principal.
         manualChunks(id) {
+          // Los datos del mapa cambian mucho menos que el código: aparte,
+          // siguen en la cache del navegador entre despliegues.
+          if (/src\/data\/[^/]+-(resumen|detalle)\.json$/.test(id))
+            return 'datos-mapa'
           if (!id.includes('node_modules')) return
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id))
+            return 'vendor-react'
           if (id.includes('node_modules/motion')) return 'vendor-motion'
           if (
             /node_modules\/d3-(geo|scale|array|interpolate|color|format|time)\//.test(

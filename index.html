@@ -4,7 +4,10 @@
     <meta charset="UTF-8" />
     <script>
       ;(function () {
-        var guardado = localStorage.getItem('cca-tema')
+        var guardado = null
+        try {
+          guardado = localStorage.getItem('cca-tema')
+        } catch (e) {}
         var tema =
           guardado === 'light' || guardado === 'dark'
             ? guardado
@@ -50,10 +53,10 @@
       name="twitter:image"
       content="https://culturaarg.vercel.app/og-image.png"
     />
-    <link rel="preconnect" href="https://maps.google.com" />
-    <link rel="preconnect" href="https://maps.gstatic.com" crossorigin />
-    <link rel="preconnect" href="https://khms0.googleapis.com" crossorigin />
-    <link rel="preconnect" href="https://khms1.googleapis.com" crossorigin />
+    <!-- Solo resolver el DNS: los mapas se piden recién al abrir un panel, y
+         un `preconnect` al cargar la página se descarta antes de usarse. -->
+    <link rel="dns-prefetch" href="https://maps.google.com" />
+    <link rel="dns-prefetch" href="https://maps.gstatic.com" />
     <title>CulturArg</title>
     <script type="application/ld+json">
       {
