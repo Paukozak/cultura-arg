@@ -113,6 +113,11 @@ const ZOOM_FILL_RATIO = 0.7
 // una constante fija (`headerHeight` del store, medido con ResizeObserver
 // en Header.tsx): en mobile pasa a dos filas y mide más que en desktop.
 const MAX_ZOOM_SCALE = 400
+// Las medidas del halo de la provincia seleccionada están en unidades del
+// mapa, así que crecen con el zoom: en CABA (~140x) los 10px de desenfoque
+// pasaban a ~1400 y cada cambio de comuna tardaba ~100ms en redibujarse. A
+// partir de este zoom el halo deja de crecer.
+const ESCALA_MAXIMA_HALO = 8
 // En mobile el zoom se calcula contra el área libre real sobre la hoja (ver
 // `baseZoom` más abajo), así que el margen de sobra de ZOOM_FILL_RATIO ya no
 // tiene que absorber ese error de más — se puede acercar mucho más al 100%.
@@ -399,6 +404,8 @@ export function NationalMap() {
   }
 
   const zoom = baseZoom
+  const k = zoom ? Math.min(1, ESCALA_MAXIMA_HALO / zoom.scale) : 1
+  const haloSeleccion = `drop-shadow(0 0 ${10 * k}px var(--color-accent)) drop-shadow(0 ${6 * k}px ${14 * k}px rgba(0, 0, 0, 0.55))`
   const zoomKey = zoom ? `${zoom.cx}:${zoom.cy}:${zoom.scale}` : null
 
   // Marca cuándo el zoom está quieto (nada animando en este momento): parte
@@ -1009,7 +1016,7 @@ export function NationalMap() {
                         filter: isHovered
                           ? 'brightness(1.15)'
                           : isSelected && zoomAsentado
-                            ? 'drop-shadow(0 0 10px var(--color-accent)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55))'
+                            ? haloSeleccion
                             : 'none',
                         cursor: 'pointer',
                       }}
