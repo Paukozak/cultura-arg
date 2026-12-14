@@ -1,16 +1,19 @@
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-const ENDPOINT_FORMSUBMIT = 'https://formsubmit.co/ajax/paukozakr@gmail.com'
+const ENDPOINT_WEB3FORMS = 'https://api.web3forms.com/submit'
+// Es pública a propósito (Web3Forms la pensó para usarse desde el navegador):
+// solo permite mandar mensajes al mail con el que se la pidió.
+const ACCESS_KEY = 'fd9e286e-4c69-4d65-872c-26c262bbbab4'
 const ESPERA_MAXIMA_MS = 20_000
 
 type Estado = 'listo' | 'enviando' | 'exito' | 'error'
 
 /** Buzón de sugerencias/reporte de errores del modal "¿Cómo se hizo?" — un
- * único campo libre, sin backend propio: el POST va directo a FormSubmit.co
- * (servicio gratis que reenvía por mail), con `_captcha: "false"` y el
- * honeypot `_honey` que reconoce solo para descartar envíos de bots. Arranca
- * colapsado y se expande en el mismo lugar, sin abrir otro modal ni navegar. */
+ * único campo libre, sin backend propio: el POST va directo a Web3Forms
+ * (servicio gratis que reenvía por mail), con el honeypot `botcheck` que
+ * reconoce para descartar envíos de bots. Arranca colapsado y se expande en
+ * el mismo lugar, sin abrir otro modal ni navegar. */
 export function SugerenciasInline() {
   const [abierto, setAbierto] = useState(false)
   const [mensaje, setMensaje] = useState('')
@@ -41,21 +44,18 @@ export function SugerenciasInline() {
 
     setEstado('enviando')
     try {
-      const respuesta = await fetch(ENDPOINT_FORMSUBMIT, {
+      const respuesta = await fetch(ENDPOINT_WEB3FORMS, {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body: new FormData(e.currentTarget),
-        // Sin un límite, si FormSubmit no contesta el botón queda en
+        // Sin un límite, si el servicio no contesta el botón queda en
         // "Enviando…" indefinidamente.
         signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
       })
-      if (!respuesta.ok) throw new Error('FormSubmit devolvió un error')
-      // FormSubmit puede contestar 200 sin haber mandado nada (por ejemplo,
-      // si el formulario no está activado para ese dominio): lo que vale es
-      // el campo `success`, que llega como texto.
-      const datos = (await respuesta.json()) as { success?: string | boolean }
-      if (String(datos.success) !== 'true') {
-        throw new Error('FormSubmit no envió el mensaje')
+      if (!respuesta.ok) throw new Error('Web3Forms devolvió un error')
+      const datos = (await respuesta.json()) as { success?: boolean }
+      if (datos.success !== true) {
+        throw new Error('Web3Forms no envió el mensaje')
       }
       setEstado('exito')
     } catch {
@@ -99,18 +99,18 @@ export function SugerenciasInline() {
                 placeholder="Contame qué espacio falta o qué error encontraste…"
                 className="w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-neutral-200 placeholder:text-neutral-600 focus:border-accent disabled:opacity-50"
               />
+              <input type="hidden" name="access_key" value={ACCESS_KEY} />
               <input
                 type="hidden"
-                name="_subject"
+                name="subject"
                 value="Sugerencia desde CulturArg"
               />
-              <input type="hidden" name="_captcha" value="false" />
               {/* Honeypot: invisible para una persona, pero un bot que
-                  completa todos los campos de un formulario lo llena —
-                  FormSubmit descarta el envío si llega con algo adentro. */}
+                  completa todos los campos de un formulario lo marca —
+                  Web3Forms descarta el envío si llega marcado. */}
               <input
-                type="text"
-                name="_honey"
+                type="checkbox"
+                name="botcheck"
                 tabIndex={-1}
                 autoComplete="off"
                 aria-hidden="true"
