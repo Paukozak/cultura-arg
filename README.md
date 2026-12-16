@@ -10,6 +10,11 @@
 </p>
 
 <p align="center">
+  <a href="README.md"><img src="https://img.shields.io/badge/ESPA%C3%91OL-3b82f6?style=for-the-badge" alt="Español"></a>
+  <a href="README.en.md"><img src="https://img.shields.io/badge/ENGLISH-141414?style=for-the-badge" alt="English"></a>
+</p>
+
+<p align="center">
   <a href="#funcionalidades">Funcionalidades</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#cantidad-y-densidad">Cantidad y densidad</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#fuentes-de-datos">Datos</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#instalación">Instalación</a>
 </p>
 
